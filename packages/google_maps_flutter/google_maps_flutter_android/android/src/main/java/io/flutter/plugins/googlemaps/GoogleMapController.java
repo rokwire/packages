@@ -20,6 +20,9 @@ import android.view.TextureView;
 import android.view.TextureView.SurfaceTextureListener;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeProvider;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
@@ -227,6 +230,7 @@ class GoogleMapController
       updateMapStyle(initialMapStyle);
       initialMapStyle = null;
     }
+    fixAccessibility();
   }
 
   // Returns the first TextureView found in the view hierarchy.
@@ -1088,4 +1092,59 @@ class GoogleMapController
     }
     return data;
   }
+
+    private void fixAccessibility(){
+        if(mapView != null){
+            //FIx: Remove accessibility tap anouncement
+            findAndSilenceMapContainer(mapView);
+            mapView.postDelayed(() -> {
+                // Fix: initial missing accessibility for the map
+                if(mapView != null) {
+                    mapView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+                    mapView.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+                }
+            },100);
+        }
+    }
+
+    private void findAndSilenceMapContainer(View view) {
+        if (view == null) {
+            return;
+        }
+
+        if (view.getContentDescription() != null && view.getContentDescription().toString().toLowerCase().contains("google map")) {
+            final View.AccessibilityDelegate originalDelegate = view.getAccessibilityDelegate();
+
+            view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override //Keep the markers funcionality
+                public AccessibilityNodeProvider getAccessibilityNodeProvider(View host) { //Used to keep the markers functionality (they are accessibility focusable and clickable)
+                    return (originalDelegate != null)
+                            ? originalDelegate.getAccessibilityNodeProvider(host)
+                            : super.getAccessibilityNodeProvider(host);
+                }
+
+                @Override
+                public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                    if (originalDelegate != null) {
+                        originalDelegate.onInitializeAccessibilityNodeInfo(host, info);
+                    } else {
+                        super.onInitializeAccessibilityNodeInfo(host, info);
+                    }
+                    //Make the google map not clickable.
+                    info.setClickable(false);
+                    info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+                    info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK);
+                }
+            });
+            view.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+            return;
+        }
+
+        if (view instanceof ViewGroup) {
+            ViewGroup viewGroup = (ViewGroup) view;
+            for (int i = 0; i < viewGroup.getChildCount(); i++) {
+                findAndSilenceMapContainer(viewGroup.getChildAt(i));
+            }
+        }
+    }
 }
